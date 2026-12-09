@@ -17,6 +17,11 @@ const LOST_REASONS = [
 // enquiry. English-only match, so this will miss some.
 const CLASSIFICATION_LABELS = { job_seeker: 'Job Seeker', spam: 'Spam' }
 
+// Mirrors server/halls.js. Which hall a lead is interested in isn't
+// derivable from the ad itself - Ashoka International (one Instagram page)
+// markets both Convention Center and Banquet Hall - so this is a manual tag.
+const HALLS = ['Ashok Palace', 'Convention Center', 'Banquet Hall']
+
 export default function LeadsInbox() {
   const { user } = useAuth()
   const [leads, setLeads] = useState([])
@@ -68,6 +73,22 @@ export default function LeadsInbox() {
         credentials: 'include'
       })
       if (!res.ok) throw new Error((await res.json()).error || 'Failed to assign lead')
+      setLeads(await res.json())
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const setHall = async (phone, hall) => {
+    setError('')
+    try {
+      const res = await fetch(`${API_URL}/api/leads/${encodeURIComponent(phone)}/hall`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ hall })
+      })
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to update hall')
       setLeads(await res.json())
     } catch (err) {
       setError(err.message)
@@ -165,6 +186,7 @@ export default function LeadsInbox() {
               <th>First Message</th>
               <th>Messages</th>
               <th>Ad Source</th>
+              <th>Hall</th>
               <th>Type</th>
               <th>Assigned To</th>
               <th>Status</th>
@@ -179,6 +201,12 @@ export default function LeadsInbox() {
                 <td>{new Date(l.firstMessage).toLocaleDateString()}</td>
                 <td>{l.messageCount}</td>
                 <td>{l.adSource || '—'}</td>
+                <td>
+                  <select value={l.adHall || ''} onChange={(e) => setHall(l.phone, e.target.value)}>
+                    <option value="">—</option>
+                    {HALLS.map((h) => <option key={h} value={h}>{h}</option>)}
+                  </select>
+                </td>
                 <td>
                   {l.classification
                     ? <span className="lead-type-badge" title="Keyword-detected, not a real enquiry">{CLASSIFICATION_LABELS[l.classification] || l.classification}</span>
@@ -202,7 +230,7 @@ export default function LeadsInbox() {
               </tr>
             ))}
             {filteredLeads.length === 0 && (
-              <tr><td colSpan="9">{leads.length === 0 ? 'No WhatsApp leads yet.' : 'No leads match the current filters.'}</td></tr>
+              <tr><td colSpan="10">{leads.length === 0 ? 'No WhatsApp leads yet.' : 'No leads match the current filters.'}</td></tr>
             )}
           </tbody>
         </table>

@@ -366,13 +366,24 @@ export function ensureSchema() {
         last_message TIMESTAMPTZ,
         message_count INTEGER NOT NULL DEFAULT 0,
         ad_source TEXT NOT NULL DEFAULT '',
+        ad_source_url TEXT NOT NULL DEFAULT '',
         assigned_to TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL DEFAULT 'open',
         lost_reason TEXT NOT NULL DEFAULT '',
         last_away_sent TIMESTAMPTZ,
-        classification TEXT NOT NULL DEFAULT ''
+        classification TEXT NOT NULL DEFAULT '',
+        ad_hall TEXT NOT NULL DEFAULT ''
       );
       ALTER TABLE whatsapp_leads ADD COLUMN IF NOT EXISTS classification TEXT NOT NULL DEFAULT '';
+      -- source_url is the actual link to the boosted ad/reel - captured
+      -- alongside the headline (ad_source) rather than only as a fallback,
+      -- so staff can open it to tell which Instagram page/hall it came
+      -- from. ad_hall is then a manual tag (see leadRoutes.js) - with two
+      -- Instagram pages covering three halls (Ashoka International
+      -- markets both Convention Center and Banquet Hall), the page alone
+      -- doesn't say which hall, so this isn't auto-derived.
+      ALTER TABLE whatsapp_leads ADD COLUMN IF NOT EXISTS ad_source_url TEXT NOT NULL DEFAULT '';
+      ALTER TABLE whatsapp_leads ADD COLUMN IF NOT EXISTS ad_hall TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_whatsapp_leads_status ON whatsapp_leads (status);
       CREATE INDEX IF NOT EXISTS idx_whatsapp_leads_classification ON whatsapp_leads (classification);
 

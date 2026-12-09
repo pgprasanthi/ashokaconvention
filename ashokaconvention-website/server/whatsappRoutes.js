@@ -93,7 +93,14 @@ function extractMessages(body) {
         out.push({
           phone: message.from,
           name: contactsByWaId.get(message.from) || '',
-          adSource: message.referral?.headline || message.referral?.source_url || '',
+          // Captured separately (not headline-falls-back-to-url) so both
+          // are kept - the headline alone has turned out to be the same
+          // generic text regardless of which ad/page it came from, but the
+          // source_url is the actual link to the boosted post/reel, which
+          // staff can open to tell which Instagram page (and so which
+          // hall) it was.
+          adSource: message.referral?.headline || '',
+          adSourceUrl: message.referral?.source_url || '',
           buttonReplyId: message.interactive?.button_reply?.id || null,
           // Falls back to the tapped button's own label for interactive
           // replies, or an image's own caption, so the conversation log
@@ -126,8 +133,8 @@ function withPhoneLock(phone, fn) {
 // (first-time contacts only) and/or away message (at most once per cooldown
 // window) if enabled in Settings. Runs after the response is already sent,
 // so a slow Dualhook send call never delays Meta's acknowledgment.
-async function handleInboundMessage({ phone, name, adSource, buttonReplyId, text, mediaId, mediaType }) {
-  const { isNew } = await recordLead({ phone, name, adSource, text })
+async function handleInboundMessage({ phone, name, adSource, adSourceUrl, buttonReplyId, text, mediaId, mediaType }) {
+  const { isNew } = await recordLead({ phone, name, adSource, adSourceUrl, text })
   // Downloaded and stored before logging, since the message row needs the
   // resulting whatsapp_media id, not Meta's own (short-lived) one.
   const storedMediaId = mediaId ? await storeInboundMedia(mediaId) : null

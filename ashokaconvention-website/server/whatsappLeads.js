@@ -1,5 +1,13 @@
 import { query, ensureSchema, dateToISOString } from './db.js'
 import { classifyMessage } from './leadClassifier.js'
+import { HALLS } from './halls.js'
+
+// The existing Instagram page's ads carry this exact generic headline
+// (Meta doesn't send which page an ad is on) - but unlike Ashoka
+// International (one page marketing both Convention Center and Banquet
+// Hall), this page unambiguously is Ashok Palace, so it's safe to
+// normalize automatically rather than requiring a manual tag.
+const KNOWN_PAGE_HALLS = { Ashokaconvention: 'Ashok Palace' }
 
 // Strips everything but digits and keeps the last 10, so "+91 98765 43210",
 // "919876543210" and "9876543210" all compare equal regardless of how a
@@ -16,11 +24,18 @@ function rowToLead(row) {
     lastMessage: dateToISOString(row.last_message),
     messageCount: row.message_count,
     adSource: row.ad_source,
+    // The actual link to the boosted ad/reel, if this came from one - open
+    // it to tell which Instagram page (and so which hall) a lead is from,
+    // since one page can market more than one hall (see adHall below).
+    adSourceUrl: row.ad_source_url,
     assignedTo: row.assigned_to,
     status: row.status,
     lostReason: row.lost_reason,
     lastAwaySent: dateToISOString(row.last_away_sent),
-    classification: row.classification
+    classification: row.classification,
+    // '' until a staff member tags it (see setLeadHall) - not auto-derived,
+    // since the ad's own metadata doesn't reliably say which hall.
+    adHall: row.ad_hall
   }
 }
 
@@ -59,7 +74,7 @@ const REGREET_GAP_MS = 60 * 24 * 60 * 60 * 1000
 // doesn't clear an existing flag (see leadClassifier.js for why). Returns
 // { isNew } so callers (the greeting-message trigger) can tell first-time/
 // long-gap contacts apart from ones already in an active conversation.
-export async function recordLead({ phone, name, adSource, text }) {
+export async function recordLead({ phone, name, adSource, adSourceUrl, text }) {
   await ensureSchema()
   const existing = await findByPhone(phone)
 
@@ -80,10 +95,11 @@ export async function recordLead({ phone, name, adSource, text }) {
   }
 
   const now = new Date().toISOString()
+  const knownHall = KNOWN_PAGE_HALLS[adSource] || ''
   await query(
-    `INSERT INTO whatsapp_leads (phone, name, first_message, last_message, message_count, ad_source, assigned_to, status, lost_reason, classification)
-     VALUES ($1, $2, $3, $3, 1, $4, '', 'open', '', $5)`,
-    [phone, name || '', now, adSource || '', classifyMessage(text)]
+    `INSERT INTO whatsapp_leads (phone, name, first_message, last_message, message_count, ad_source, ad_source_url, assigned_to, status, lost_reason, classification, ad_hall)
+     VALUES ($1, $2, $3, $3, 1, $4, $5, '', 'open', '', $6, $7)`,
+    [phone, name || '', now, knownHall || adSource || '', adSourceUrl || '', classifyMessage(text), knownHall]
   )
   return { isNew: true }
 }
@@ -138,6 +154,22 @@ export async function assignLead(phone, staffEmail) {
     `UPDATE whatsapp_leads SET assigned_to = $1
      WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($2, '\\D', '', 'g'), 10)`,
     [staffEmail.toLowerCase(), phone]
+  )
+}
+
+// Staff manually tag which hall a lead's interest is for - not derivable
+// from the ad's own metadata, since Ashoka International (one Instagram
+// page) markets both Convention Center and Banquet Hall. Pass '' to clear it.
+export async function setLeadHall(phone, hall) {
+  if (hall && !HALLS.includes(hall)) throw Object.assign(new Error(`hall must be one of: ${HALLS.join(', ')}`), { code: 'BAD_REQUEST' })
+  await ensureSchema()
+  const existing = await findByPhone(phone)
+  if (!existing) throw new Error('Lead not found')
+
+  await query(
+    `UPDATE whatsapp_leads SET ad_hall = $1
+     WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($2, '\\D', '', 'g'), 10)`,
+    [hall || '', phone]
   )
 }
 

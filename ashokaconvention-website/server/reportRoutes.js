@@ -31,6 +31,8 @@ reportRouter.get('/whatsapp-conversion', async (req, res) => {
       lastMessage: l.lastMessage,
       messageCount: l.messageCount,
       adSource: l.adSource,
+      adSourceUrl: l.adSourceUrl,
+      adHall: l.adHall,
       converted,
       status: converted ? 'converted' : l.status === 'lost' ? 'lost' : 'open',
       lostReason: l.lostReason,

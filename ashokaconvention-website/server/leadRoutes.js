@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from './auth.js'
-import { listLeads, assignLead, markLeadLost } from './whatsappLeads.js'
+import { listLeads, assignLead, markLeadLost, setLeadHall } from './whatsappLeads.js'
 import { listMessages } from './whatsappMessages.js'
 
 export const leadRouter = Router()
@@ -21,6 +21,16 @@ leadRouter.put('/:phone/assign', async (req, res) => {
     res.json(await listLeads())
   } catch {
     res.status(404).json({ error: 'Lead not found' })
+  }
+})
+
+leadRouter.put('/:phone/hall', async (req, res) => {
+  try {
+    await setLeadHall(req.params.phone, req.body?.hall || '')
+    res.json(await listLeads())
+  } catch (err) {
+    if (err.message === 'Lead not found') return res.status(404).json({ error: err.message })
+    res.status(err.code === 'BAD_REQUEST' ? 400 : 500).json({ error: err.message })
   }
 })
 
