@@ -1,6 +1,8 @@
 import { Router } from 'express'
 import { recordLead, recordOutboundMessage, shouldSendAwayMessage, markAwaySent, normalizePhone } from './whatsappLeads.js'
-import { logMessage } from './whatsappMessages.js'
+import { logMessage, recordDeliveryStatus } from './whatsappMessages.js'
+import { recordBroadcastDeliveryFailure } from './broadcasts.js'
+import { recordReminderDeliveryFailure } from './paymentReminders.js'
 import { storeInboundMedia } from './whatsappMedia.js'
 import { getSettings } from './settings.js'
 import { sendWhatsAppMessage, sendWhatsAppButtons } from './whatsappSend.js'
@@ -70,6 +72,30 @@ function extractOutboundEchoes(body) {
       if (change.field !== 'smb_message_echoes') continue
       for (const message of change.value?.message_echoes || change.value?.messages || []) {
         out.push({ phone: message.to || message.recipient_id, text: message.text?.body || '' })
+      }
+    }
+  }
+  return out
+}
+
+// Delivery/read status updates for messages WE sent arrive on this SAME
+// webhook field ('messages') as inbound customer messages do - just under
+// value.statuses instead of value.messages, which is easy to miss (this
+// code didn't handle it at all until a broadcast silently failed to
+// deliver with no visible error - Meta's synchronous send response only
+// means "accepted", a real failure like an invalid/non-WhatsApp number
+// shows up here, shortly after, instead).
+function extractStatuses(body) {
+  const out = []
+  for (const entry of body?.entry || []) {
+    for (const change of entry.changes || []) {
+      if (change.field && change.field !== 'messages') continue
+      for (const status of change.value?.statuses || []) {
+        out.push({
+          wamid: status.id,
+          status: status.status,
+          error: status.errors?.[0]?.title || status.errors?.[0]?.message || ''
+        })
       }
     }
   }
@@ -147,20 +173,35 @@ async function handleInboundMessage({ phone, name, adSource, adSourceUrl, button
   const settingKey = buttonReplyId && MENU_REPLY_SETTING_KEY[buttonReplyId]
   if (settingKey) {
     if (settings[settingKey]) {
-      await sendWhatsAppMessage(phone, settings[settingKey])
-      await logMessage(phone, 'out', settings[settingKey])
+      const wamid = await sendWhatsAppMessage(phone, settings[settingKey])
+      await logMessage(phone, 'out', settings[settingKey], null, wamid)
     }
     return
   }
 
   if (isNew && settings.whatsapp_greeting_enabled === 'TRUE' && settings.whatsapp_greeting_text) {
-    await sendWhatsAppButtons(phone, settings.whatsapp_greeting_text, MENU_BUTTONS)
-    await logMessage(phone, 'out', settings.whatsapp_greeting_text)
+    const wamid = await sendWhatsAppButtons(phone, settings.whatsapp_greeting_text, MENU_BUTTONS)
+    await logMessage(phone, 'out', settings.whatsapp_greeting_text, null, wamid)
   }
   if (settings.whatsapp_away_enabled === 'TRUE' && settings.whatsapp_away_text && await shouldSendAwayMessage(phone)) {
-    await sendWhatsAppMessage(phone, settings.whatsapp_away_text)
-    await logMessage(phone, 'out', settings.whatsapp_away_text)
+    const wamid = await sendWhatsAppMessage(phone, settings.whatsapp_away_text)
+    await logMessage(phone, 'out', settings.whatsapp_away_text, null, wamid)
     await markAwaySent(phone)
+  }
+}
+
+// One status event, e.g. { wamid, status: 'failed', error: 'Message Undeliverable' }.
+// Updates both the conversation log (whatsapp_messages, by wamid) and, if
+// this message belongs to one, the broadcast it was part of - a 'sent'/
+// 'delivered'/'read' status only updates the conversation log; only a
+// 'failed' one also flips the broadcast recipient row, since that's the
+// one case worth surfacing as different from what was recorded at send time.
+async function handleStatusUpdate({ wamid, status, error }) {
+  if (!wamid) return
+  await recordDeliveryStatus(wamid, status, error)
+  if (status === 'failed') {
+    await recordBroadcastDeliveryFailure(wamid, error)
+    await recordReminderDeliveryFailure(wamid, error)
   }
 }
 
@@ -173,7 +214,8 @@ whatsappRouter.post('/', (req, res) => {
 
   const messages = extractMessages(req.body)
   const echoes = extractOutboundEchoes(req.body)
-  console.log(`WhatsApp webhook: ${messages.length} inbound message(s), ${echoes.length} outbound echo(es)`)
+  const statuses = extractStatuses(req.body)
+  console.log(`WhatsApp webhook: ${messages.length} inbound message(s), ${echoes.length} outbound echo(es), ${statuses.length} status update(s)`)
 
   for (const message of messages) {
     withPhoneLock(message.phone, () => handleInboundMessage(message)).catch((err) => {
@@ -186,6 +228,11 @@ whatsappRouter.post('/', (req, res) => {
     })
     logMessage(phone, 'out', text).catch((err) => {
       console.error('Failed to log outbound WhatsApp message:', err.message)
+    })
+  }
+  for (const update of statuses) {
+    handleStatusUpdate(update).catch((err) => {
+      console.error('Failed to record WhatsApp delivery status:', err.message)
     })
   }
 })

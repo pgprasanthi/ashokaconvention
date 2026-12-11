@@ -16,6 +16,7 @@ import GuestLanding from './components/GuestLanding'
 import BookingsCalendar from './components/BookingsCalendar'
 import WhatsAppReport from './components/WhatsAppReport'
 import LeadsInbox from './components/LeadsInbox'
+import BroadcastMessage from './components/BroadcastMessage'
 import PaymentReminders from './components/PaymentReminders'
 import WhatsAppSettings from './components/WhatsAppSettings'
 import { useAuth } from './context/AuthContext'
@@ -40,7 +41,7 @@ export default function App() {
     }, 50)
   }
 
-  const NO_HERO_PAGES = ['bookings', 'staff', 'admin', 'reports', 'leads', 'payments', 'whatsapp-settings']
+  const NO_HERO_PAGES = ['bookings', 'staff', 'admin', 'reports', 'leads', 'broadcast', 'payments', 'whatsapp-settings']
   const showHero = !NO_HERO_PAGES.includes(currentPage)
 
   return (
@@ -62,7 +63,8 @@ export default function App() {
           {currentPage === 'partners' && <Partners />}
           {currentPage === 'welcome' && role === 'guest' && <GuestLanding onNavigate={handlePageChange} />}
           {currentPage === 'bookings' && user && <BookingsCalendar />}
-          {currentPage === 'leads' && (isAdmin || isStaff) && <LeadsInbox />}
+          {currentPage === 'leads' && (isAdmin || isStaff) && <LeadsInbox onNavigate={handlePageChange} />}
+          {currentPage === 'broadcast' && (isAdmin || isStaff) && <BroadcastMessage />}
           {currentPage === 'payments' && (isAdmin || isStaff) && <PaymentReminders />}
           {currentPage === 'staff' && isStaff && <StaffPage />}
           {currentPage === 'admin' && isAdmin && <AdminPanel onNavigate={handlePageChange} />}

@@ -26,7 +26,10 @@ reportRouter.get('/whatsapp-conversion', async (req, res) => {
     const converted = bookedPhones.has(normalizePhone(l.phone))
     return {
       phone: l.phone,
+      nationalNumber: l.nationalNumber,
       name: l.name,
+      country: l.country,
+      countryCode: l.countryCode,
       firstMessage: l.firstMessage,
       lastMessage: l.lastMessage,
       messageCount: l.messageCount,

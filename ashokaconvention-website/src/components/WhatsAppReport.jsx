@@ -60,8 +60,8 @@ export default function WhatsAppReport() {
     if (activeTab === 'all') {
       downloadCSV(
         `all-inquiries_${start}_to_${end}.csv`,
-        ['Name', 'Phone', 'First Message', 'Last Message', 'Messages', 'Ad Source', 'Hall', 'Status', 'Reason'],
-        report.leads.filter((l) => !l.classification).map((l) => [l.name || '', l.phone, l.firstMessage, l.lastMessage, l.messageCount, l.adSource || '', l.adHall || '', l.status, l.lostReason || ''])
+        ['Name', 'Phone', 'Country', 'First Message', 'Last Message', 'Messages', 'Ad Source', 'Hall', 'Status', 'Reason'],
+        report.leads.filter((l) => !l.classification).map((l) => [l.name || '', l.phone, l.country || '', l.firstMessage, l.lastMessage, l.messageCount, l.adSource || '', l.adHall || '', l.status, l.lostReason || ''])
       )
     } else if (activeTab === 'closed') {
       downloadCSV(
@@ -167,6 +167,7 @@ export default function WhatsAppReport() {
                   <tr>
                     <th>Name</th>
                     <th>Phone</th>
+                    <th>Country</th>
                     <th>First Message</th>
                     <th>Messages</th>
                     <th>Ad Source</th>
@@ -179,6 +180,7 @@ export default function WhatsAppReport() {
                     <tr key={l.phone}>
                       <td>{l.name || '—'}</td>
                       <td>{l.phone}</td>
+                      <td>{l.country || '—'}</td>
                       <td>{new Date(l.firstMessage).toLocaleDateString()}</td>
                       <td>{l.messageCount}</td>
                       <td>{l.adSource || '—'}</td>
@@ -189,7 +191,7 @@ export default function WhatsAppReport() {
                     </tr>
                   ))}
                   {report.leads.filter((l) => !l.classification).length === 0 && (
-                    <tr><td colSpan="7">No inquiries in this date range.</td></tr>
+                    <tr><td colSpan="8">No inquiries in this date range.</td></tr>
                   )}
                 </tbody>
               </table>

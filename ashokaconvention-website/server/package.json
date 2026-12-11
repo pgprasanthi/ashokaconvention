@@ -15,6 +15,7 @@
     "google-auth-library": "^9.14.1",
     "googleapis": "^144.0.0",
     "jsonwebtoken": "^9.0.2",
+    "libphonenumber-js": "^1.13.18",
     "pg": "^8.23.0"
   }
 }

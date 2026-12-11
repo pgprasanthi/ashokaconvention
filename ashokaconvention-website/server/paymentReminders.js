@@ -4,7 +4,7 @@ import { listEvents } from './events.js'
 import { paymentTypeLabel } from './paymentTypes.js'
 import { logMessage } from './whatsappMessages.js'
 import { recordOutboundMessage } from './whatsappLeads.js'
-import { sendWhatsAppMessage, isWhatsAppConfigured } from './whatsappSend.js'
+import { sendWhatsAppMessage, isWhatsAppConfigured, toWhatsAppNumber } from './whatsappSend.js'
 
 // Defaults live here (not settingsRoutes.js) so the queue still renders a
 // sensible message before an admin has ever opened WhatsApp Settings.
@@ -17,6 +17,17 @@ export const DEFAULT_REMINDER_TEXT =
 // date - long enough to chase, not so long that ancient write-offs clutter it.
 const OVERDUE_FLOOR_DAYS = 120
 const MAX_MESSAGE_LENGTH = 1000
+
+// Called from the delivery-status webhook handler (see whatsappRoutes.js)
+// once Meta reports that a reminder it previously accepted actually failed
+// to deliver - same reasoning as broadcasts.js's equivalent.
+export async function recordReminderDeliveryFailure(wamid, error) {
+  await ensureSchema()
+  await query(
+    `UPDATE payment_reminders SET send_status = 'failed', error = $1 WHERE wamid = $2 AND send_status != 'failed'`,
+    [error || '', wamid]
+  )
+}
 
 function badRequest(message) {
   const err = new Error(message)
@@ -54,17 +65,6 @@ function fmtAmount(v) {
   const n = Number(v)
   if (!Number.isFinite(n)) return String(v ?? '')
   return n.toLocaleString('en-IN')
-}
-
-// Booking mobiles are stored as bare 10-digit numbers; WhatsApp wants the
-// country code. Handles the few other shapes a number might have been typed
-// in as. Returns '' if it can't make a plausible number.
-function toWhatsAppNumber(mobile) {
-  const digits = (mobile || '').replace(/\D/g, '')
-  if (digits.length === 10) return `91${digits}`
-  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`
-  if (digits.length === 12 && digits.startsWith('91')) return digits
-  return digits.length >= 10 && digits.length <= 15 ? digits : ''
 }
 
 function renderTemplate(tpl, ev, payment, balance) {
@@ -210,8 +210,9 @@ export async function sendReminder(eventId, paymentId, { message, actor }) {
 
   let sendStatus = 'sent'
   let error = ''
+  let wamid = ''
   try {
-    await sendWhatsAppMessage(waNumber, finalText)
+    wamid = await sendWhatsAppMessage(waNumber, finalText) || ''
     if (!isWhatsAppConfigured()) sendStatus = 'skipped'
   } catch (err) {
     sendStatus = 'failed'
@@ -219,14 +220,18 @@ export async function sendReminder(eventId, paymentId, { message, actor }) {
   }
 
   if (sendStatus !== 'failed') {
-    await logMessage(waNumber, 'out', finalText)
+    await logMessage(waNumber, 'out', finalText, null, wamid)
     await recordOutboundMessage(waNumber).catch(() => {})
   }
 
+  // sendStatus here only reflects whether Meta ACCEPTED the request - a
+  // real delivery failure can still arrive later as an async status event
+  // matched back by wamid (see recordReminderDeliveryFailure below and
+  // extractStatuses in whatsappRoutes.js), which corrects this row then.
   await query(
-    `INSERT INTO payment_reminders (event_id, payment_id, payment_type, due_date, balance_at_send, phone, message, sent_by, send_status, error)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [eventId, paymentId, payment.paymentType, toNullIfBlank(payment.paymentDueDate), balance, waNumber, finalText, actor, sendStatus, error]
+    `INSERT INTO payment_reminders (event_id, payment_id, payment_type, due_date, balance_at_send, phone, message, sent_by, send_status, error, wamid)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [eventId, paymentId, payment.paymentType, toNullIfBlank(payment.paymentDueDate), balance, waNumber, finalText, actor, sendStatus, error, wamid]
   )
 
   return { ...(await listDueReminders()), sendStatus, error }

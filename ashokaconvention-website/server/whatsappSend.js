@@ -14,10 +14,18 @@ export function isWhatsAppConfigured() {
 // dashboard (Connection -> Overview -> Outbound API key), and a missing
 // value here shouldn't crash the entire backend the way those do. Sending
 // just no-ops with a warning until it's configured.
+//
+// Returns the new message's wamid (Meta's own id for it), or null if
+// sending was skipped (not configured) or Meta's response didn't include
+// one. The HTTP response being ok only means Meta ACCEPTED the send
+// request, not that it was actually delivered - a real failure (invalid
+// number, not a WhatsApp user, etc.) typically arrives later as an
+// asynchronous "failed" status event on this same webhook (see
+// whatsappRoutes.js's extractStatuses), correlated back to this wamid.
 async function sendPayload(payload) {
   if (!DUALHOOK_LIVE_KEY) {
     console.warn('Skipped sending WhatsApp message: DUALHOOK_LIVE_KEY not configured yet')
-    return
+    return null
   }
 
   const res = await fetch(`${BASE_URL}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
@@ -33,10 +41,24 @@ async function sendPayload(payload) {
     const body = await res.text().catch(() => '')
     throw new Error(`Dualhook send failed (${res.status}): ${body}`)
   }
+
+  const data = await res.json().catch(() => null)
+  return data?.messages?.[0]?.id || null
+}
+
+// Booking/lead mobiles are stored as bare 10-digit numbers; WhatsApp wants
+// the country code. Handles the few other shapes a number might have been
+// typed in as. Returns '' if it can't make a plausible number.
+export function toWhatsAppNumber(mobile) {
+  const digits = (mobile || '').replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`
+  if (digits.length === 12 && digits.startsWith('91')) return digits
+  return digits.length >= 10 && digits.length <= 15 ? digits : ''
 }
 
 export async function sendWhatsAppMessage(phone, text) {
-  await sendPayload({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: text } })
+  return sendPayload({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: text } })
 }
 
 // WhatsApp's native quick-reply buttons - max 3 per message, each title
@@ -44,7 +66,7 @@ export async function sendWhatsAppMessage(phone, text) {
 // webhook as an "interactive" message with interactive.button_reply.id
 // matching whatever id was sent here.
 export async function sendWhatsAppButtons(phone, bodyText, buttons) {
-  await sendPayload({
+  return sendPayload({
     messaging_product: 'whatsapp',
     to: phone,
     type: 'interactive',

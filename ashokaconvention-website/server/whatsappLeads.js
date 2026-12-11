@@ -1,6 +1,7 @@
 import { query, ensureSchema, dateToISOString } from './db.js'
 import { classifyMessage } from './leadClassifier.js'
 import { HALLS } from './halls.js'
+import { countryForPhone } from './phoneCountry.js'
 
 // The existing Instagram page's ads carry this exact generic headline
 // (Meta doesn't send which page an ad is on) - but unlike Ashoka
@@ -17,9 +18,19 @@ export function normalizePhone(phone) {
 }
 
 function rowToLead(row) {
+  // Derived from the phone itself, not stored - the number never changes
+  // for a given lead, so there's nothing to keep in sync by persisting it.
+  const country = countryForPhone(row.phone)
   return {
     phone: row.phone,
+    // The number with its country's calling code stripped off, for display
+    // next to the separate Country column instead of showing the two
+    // folded together as one undifferentiated digit string. `phone` itself
+    // stays the full number - it's still what every lookup/send uses.
+    nationalNumber: country.nationalNumber,
     name: row.name,
+    countryCode: country.code,
+    country: country.name,
     firstMessage: dateToISOString(row.first_message),
     lastMessage: dateToISOString(row.last_message),
     messageCount: row.message_count,
@@ -35,13 +46,21 @@ function rowToLead(row) {
     classification: row.classification,
     // '' until a staff member tags it (see setLeadHall) - not auto-derived,
     // since the ad's own metadata doesn't reliably say which hall.
-    adHall: row.ad_hall
+    adHall: row.ad_hall,
+    // Checked on the Leads page to queue this lead for the next broadcast -
+    // see setBroadcastMark below. Shared across staff (not per-user), same
+    // as every other lead field.
+    markedForBroadcast: row.marked_for_broadcast
   }
 }
 
+// Latest first (most recently arrived inquiry at the top) - id as the
+// tiebreaker for two leads with the same first_message instant, so the
+// order is always well-defined. Also flows through to reportRoutes.js's
+// leads lists, which don't impose their own order.
 export async function listLeads() {
   await ensureSchema()
-  const { rows } = await query('SELECT * FROM whatsapp_leads ORDER BY id ASC')
+  const { rows } = await query('SELECT * FROM whatsapp_leads ORDER BY first_message DESC NULLS LAST, id DESC')
   return rows.map(rowToLead)
 }
 
@@ -170,6 +189,21 @@ export async function setLeadHall(phone, hall) {
     `UPDATE whatsapp_leads SET ad_hall = $1
      WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($2, '\\D', '', 'g'), 10)`,
     [hall || '', phone]
+  )
+}
+
+// Toggles the broadcast checkbox for one or more leads at once (a single
+// phone from the Leads page checkbox, or every currently-visible one from
+// "select all"). Matched by exact phone (both sides come from the same
+// stored value already, unlike the fuzzy last-10-digit matching the other
+// functions here use for externally-typed numbers) - unknown phones are
+// silently ignored rather than erroring, same as a no-op.
+export async function setBroadcastMark(phones, marked) {
+  await ensureSchema()
+  if (!Array.isArray(phones) || !phones.length) return
+  await query(
+    'UPDATE whatsapp_leads SET marked_for_broadcast = $1 WHERE phone = ANY($2)',
+    [Boolean(marked), phones]
   )
 }
 

@@ -351,12 +351,19 @@ export function ensureSchema() {
         sent_by TEXT NOT NULL DEFAULT '',
         sent_date TIMESTAMPTZ NOT NULL DEFAULT now(),
         send_status TEXT NOT NULL DEFAULT 'sent',
-        error TEXT NOT NULL DEFAULT ''
+        error TEXT NOT NULL DEFAULT '',
+        wamid TEXT NOT NULL DEFAULT ''
       );
       ALTER TABLE payment_reminders ADD COLUMN IF NOT EXISTS payment_type TEXT NOT NULL DEFAULT '';
       ALTER TABLE payment_reminders ADD COLUMN IF NOT EXISTS payment_id INTEGER REFERENCES payments(id);
+      -- wamid: same reasoning as whatsapp_messages/broadcast_recipients -
+      -- a reminder can show 'sent' here (Meta accepted the request) yet
+      -- still fail to deliver asynchronously; matching on this id is how
+      -- extractStatuses in whatsappRoutes.js corrects it after the fact.
+      ALTER TABLE payment_reminders ADD COLUMN IF NOT EXISTS wamid TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_payment_reminders_event_id ON payment_reminders (event_id);
       CREATE INDEX IF NOT EXISTS idx_payment_reminders_payment_id ON payment_reminders (payment_id);
+      CREATE INDEX IF NOT EXISTS idx_payment_reminders_wamid ON payment_reminders (wamid);
 
       CREATE TABLE IF NOT EXISTS whatsapp_leads (
         id SERIAL PRIMARY KEY,
@@ -384,8 +391,17 @@ export function ensureSchema() {
       -- doesn't say which hall, so this isn't auto-derived.
       ALTER TABLE whatsapp_leads ADD COLUMN IF NOT EXISTS ad_source_url TEXT NOT NULL DEFAULT '';
       ALTER TABLE whatsapp_leads ADD COLUMN IF NOT EXISTS ad_hall TEXT NOT NULL DEFAULT '';
+      -- Checked on the Leads page to queue a lead for the next broadcast -
+      -- persisted here (not component state) so it survives navigating
+      -- away, a page reload, or a different staff member opening the
+      -- Broadcast page directly instead of via the Leads page button.
+      -- Sending a broadcast does NOT clear this (see broadcasts.js) - stays
+      -- checked until a staff member explicitly unchecks/removes it, even
+      -- after a message goes out, so the same group can be messaged again.
+      ALTER TABLE whatsapp_leads ADD COLUMN IF NOT EXISTS marked_for_broadcast BOOLEAN NOT NULL DEFAULT FALSE;
       CREATE INDEX IF NOT EXISTS idx_whatsapp_leads_status ON whatsapp_leads (status);
       CREATE INDEX IF NOT EXISTS idx_whatsapp_leads_classification ON whatsapp_leads (classification);
+      CREATE INDEX IF NOT EXISTS idx_whatsapp_leads_marked_for_broadcast ON whatsapp_leads (marked_for_broadcast);
 
       -- One row per media attachment (currently just images) downloaded
       -- from a WhatsApp message and kept permanently - Meta's own media URL
@@ -407,17 +423,60 @@ export function ensureSchema() {
         body TEXT NOT NULL DEFAULT '',
         media_type TEXT NOT NULL DEFAULT '',
         media_id INTEGER REFERENCES whatsapp_media(id),
-        created_date TIMESTAMPTZ NOT NULL DEFAULT now()
+        created_date TIMESTAMPTZ NOT NULL DEFAULT now(),
+        wamid TEXT NOT NULL DEFAULT '',
+        delivery_status TEXT NOT NULL DEFAULT '',
+        delivery_error TEXT NOT NULL DEFAULT ''
       );
       ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT '';
       ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS media_id INTEGER REFERENCES whatsapp_media(id);
+      -- wamid is Meta's own id for an outbound message, captured at send
+      -- time (see whatsappSend.js) - delivery_status/delivery_error are
+      -- filled in later, asynchronously, when Meta's webhook reports what
+      -- actually happened to it (see extractStatuses in whatsappRoutes.js).
+      -- A message can show success at send time yet still fail to deliver
+      -- (wrong number, not a WhatsApp user, ...) - that only ever surfaces
+      -- here, never in the synchronous send response.
+      ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS wamid TEXT NOT NULL DEFAULT '';
+      ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS delivery_status TEXT NOT NULL DEFAULT '';
+      ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS delivery_error TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_phone ON whatsapp_messages (phone);
       CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_created_date ON whatsapp_messages (created_date);
+      CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_wamid ON whatsapp_messages (wamid);
 
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL DEFAULT ''
       );
+
+      -- One row per broadcast send (a staff member picking several leads on
+      -- the Leads page and sending one message to all of them at once - see
+      -- broadcasts.js). recipient_count/sent_count/failed_count are a quick
+      -- summary; the per-recipient detail (who, status, why it failed) is
+      -- in broadcast_recipients below.
+      CREATE TABLE IF NOT EXISTS broadcasts (
+        id SERIAL PRIMARY KEY,
+        message TEXT NOT NULL DEFAULT '',
+        sent_by TEXT NOT NULL DEFAULT '',
+        sent_date TIMESTAMPTZ NOT NULL DEFAULT now(),
+        recipient_count INTEGER NOT NULL DEFAULT 0,
+        sent_count INTEGER NOT NULL DEFAULT 0,
+        failed_count INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_broadcasts_sent_date ON broadcasts (sent_date);
+
+      CREATE TABLE IF NOT EXISTS broadcast_recipients (
+        id SERIAL PRIMARY KEY,
+        broadcast_id INTEGER NOT NULL REFERENCES broadcasts(id),
+        phone TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        send_status TEXT NOT NULL DEFAULT 'sent',
+        error TEXT NOT NULL DEFAULT '',
+        wamid TEXT NOT NULL DEFAULT ''
+      );
+      ALTER TABLE broadcast_recipients ADD COLUMN IF NOT EXISTS wamid TEXT NOT NULL DEFAULT '';
+      CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_broadcast_id ON broadcast_recipients (broadcast_id);
+      CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_wamid ON broadcast_recipients (wamid);
     `)
   })()
   return schemaReady

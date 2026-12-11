@@ -12,6 +12,7 @@ import { reportRouter } from './reportRoutes.js'
 import { leadRouter } from './leadRoutes.js'
 import { settingsRouter } from './settingsRoutes.js'
 import { paymentReminderRouter } from './paymentReminderRoutes.js'
+import { broadcastRouter } from './broadcastRoutes.js'
 
 const { PORT = 8787, CLIENT_ORIGIN = 'http://localhost:5173', WHATSAPP_WEBHOOK_SECRET_PATH } = process.env
 
@@ -43,6 +44,7 @@ app.use('/api/reports', reportRouter)
 app.use('/api/leads', leadRouter)
 app.use('/api/settings', settingsRouter)
 app.use('/api/payment-reminders', paymentReminderRouter)
+app.use('/api/broadcasts', broadcastRouter)
 
 app.listen(PORT, () => {
   console.log(`Auth server listening on http://localhost:${PORT}`)

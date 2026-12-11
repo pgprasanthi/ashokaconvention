@@ -22,7 +22,14 @@ const CLASSIFICATION_LABELS = { job_seeker: 'Job Seeker', spam: 'Spam' }
 // markets both Convention Center and Banquet Hall - so this is a manual tag.
 const HALLS = ['Ashok Palace', 'Convention Center', 'Banquet Hall']
 
-export default function LeadsInbox() {
+// ISO 3166-1 alpha-2 -> the corresponding flag emoji, built from Unicode's
+// regional indicator symbols (no image assets, works wherever emoji do).
+function flagEmoji(countryCode) {
+  if (!countryCode || countryCode.length !== 2) return ''
+  return String.fromCodePoint(...[...countryCode.toUpperCase()].map((c) => 127397 + c.charCodeAt(0)))
+}
+
+export default function LeadsInbox({ onNavigate }) {
   const { user } = useAuth()
   const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
@@ -41,13 +48,59 @@ export default function LeadsInbox() {
   const [dateStart, setDateStart] = useState('')
   const [dateEnd, setDateEnd] = useState('')
   const [hideExcluded, setHideExcluded] = useState(true)
+  const [countryFilter, setCountryFilter] = useState('all')
+  // Built from whichever countries actually show up in the current leads,
+  // not a hardcoded world list - leads really are coming from all over, so
+  // this grows on its own as new countries show up.
+  const countryOptions = [...new Set(leads.map((l) => l.country).filter(Boolean))].sort()
   const filteredLeads = leads.filter((l) => {
     const day = (l.firstMessage || '').slice(0, 10)
     if (dateStart && day < dateStart) return false
     if (dateEnd && day > dateEnd) return false
     if (hideExcluded && l.classification) return false
+    if (countryFilter !== 'all' && l.country !== countryFilter) return false
     return true
   })
+
+  // Leads already arrive latest-first from the server (listLeads() orders
+  // by first_message desc) - this just slices that already-sorted,
+  // already-filtered list into pages.
+  const PAGE_SIZE = 20
+  const [page, setPage] = useState(1)
+  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / PAGE_SIZE))
+  const pagedLeads = filteredLeads.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  // A filter change can leave `page` pointing past the end of the new,
+  // smaller result set - back to page 1 whenever the filters themselves
+  // change (not on every re-render, which would fight the Prev/Next buttons).
+  useEffect(() => { setPage(1) }, [dateStart, dateEnd, hideExcluded, countryFilter])
+
+  // Persisted server-side (whatsapp_leads.marked_for_broadcast), not local
+  // component state - survives navigating away, a page reload, or opening
+  // the Broadcast page directly instead of via the button below, since
+  // that page reads the same marked set straight from the server too.
+  const setBroadcastMark = async (phones, marked) => {
+    setError('')
+    try {
+      const res = await fetch(`${API_URL}/api/leads/broadcast-mark`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ phones, marked })
+      })
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to update selection')
+      setLeads(await res.json())
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // Selects/deselects every row on the CURRENT page only - a prior
+  // selection on another page is left untouched either way, so paging
+  // through and checking a few leads per page accumulates a selection
+  // instead of each page's checkbox clobbering the last.
+  const allVisibleSelected = pagedLeads.length > 0 && pagedLeads.every((l) => l.markedForBroadcast)
+  const markedCount = leads.filter((l) => l.markedForBroadcast).length
 
   const load = async () => {
     setLoading(true)
@@ -173,6 +226,18 @@ export default function LeadsInbox() {
           <input type="checkbox" checked={hideExcluded} onChange={(e) => setHideExcluded(e.target.checked)} />
           {' '}Hide job seekers/spam
         </label>
+        <label className="booking-hall-filter">
+          Country
+          <select value={countryFilter} onChange={(e) => setCountryFilter(e.target.value)}>
+            <option value="all">All Countries</option>
+            {countryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        {markedCount > 0 && (
+          <button type="button" className="booking-save-btn" onClick={() => onNavigate?.('broadcast')}>
+            Broadcast to {markedCount} selected →
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -181,8 +246,17 @@ export default function LeadsInbox() {
         <table className="team-table">
           <thead>
             <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={() => setBroadcastMark(pagedLeads.map((l) => l.phone), !allVisibleSelected)}
+                  title="Select all visible leads for broadcast"
+                />
+              </th>
               <th>Name</th>
               <th>Phone</th>
+              <th>Country</th>
               <th>First Message</th>
               <th>Messages</th>
               <th>Ad Source</th>
@@ -194,10 +268,19 @@ export default function LeadsInbox() {
             </tr>
           </thead>
           <tbody>
-            {filteredLeads.map((l) => (
+            {pagedLeads.map((l) => (
               <tr key={l.phone}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={l.markedForBroadcast}
+                    onChange={() => setBroadcastMark([l.phone], !l.markedForBroadcast)}
+                    title="Mark for broadcast"
+                  />
+                </td>
                 <td>{l.name || '—'}</td>
-                <td>{l.phone}</td>
+                <td title={`Full number: ${l.phone}`}>{l.nationalNumber || l.phone}</td>
+                <td>{l.country ? <>{flagEmoji(l.countryCode)} {l.country}</> : '—'}</td>
                 <td>{new Date(l.firstMessage).toLocaleDateString()}</td>
                 <td>{l.messageCount}</td>
                 <td>{l.adSource || '—'}</td>
@@ -229,11 +312,25 @@ export default function LeadsInbox() {
                 </td>
               </tr>
             ))}
-            {filteredLeads.length === 0 && (
-              <tr><td colSpan="10">{leads.length === 0 ? 'No WhatsApp leads yet.' : 'No leads match the current filters.'}</td></tr>
+            {pagedLeads.length === 0 && (
+              <tr><td colSpan="12">{leads.length === 0 ? 'No WhatsApp leads yet.' : 'No leads match the current filters.'}</td></tr>
             )}
           </tbody>
         </table>
+      )}
+
+      {!loading && filteredLeads.length > 0 && (
+        <div className="booking-toolbar lead-pagination">
+          <button type="button" className="booking-neutral-btn" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>
+            ← Prev
+          </button>
+          <span className="reminder-sub">
+            Page {page} of {totalPages} ({filteredLeads.length} lead{filteredLeads.length === 1 ? '' : 's'})
+          </span>
+          <button type="button" className="booking-neutral-btn" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}>
+            Next →
+          </button>
+        </div>
       )}
 
       {lostModalPhone && (
@@ -288,6 +385,9 @@ export default function LeadsInbox() {
                     )}
                     {m.text && <p>{m.text}</p>}
                     {!m.text && !m.mediaId && <p><em>(no text)</em></p>}
+                    {m.direction === 'out' && m.deliveryStatus === 'failed' && (
+                      <p className="wa-delivery-failed" title={m.deliveryError}>✗ Not delivered{m.deliveryError ? `: ${m.deliveryError}` : ''}</p>
+                    )}
                     <span>{new Date(m.createdDate).toLocaleString()}</span>
                   </div>
                 ))}

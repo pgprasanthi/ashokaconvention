@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from './auth.js'
-import { listLeads, assignLead, markLeadLost, setLeadHall } from './whatsappLeads.js'
+import { listLeads, assignLead, markLeadLost, setLeadHall, setBroadcastMark } from './whatsappLeads.js'
 import { listMessages } from './whatsappMessages.js'
 
 export const leadRouter = Router()
@@ -21,6 +21,18 @@ leadRouter.put('/:phone/assign', async (req, res) => {
     res.json(await listLeads())
   } catch {
     res.status(404).json({ error: 'Lead not found' })
+  }
+})
+
+// Batch, not per-phone (/:phone/...) - "select all visible" on the Leads
+// page marks/unmarks many at once, and doing that as one UPDATE instead of
+// N round trips keeps it from lagging on a big filtered page.
+leadRouter.put('/broadcast-mark', async (req, res) => {
+  try {
+    await setBroadcastMark(req.body?.phones, req.body?.marked)
+    res.json(await listLeads())
+  } catch (err) {
+    res.status(500).json({ error: err.message })
   }
 })
 
