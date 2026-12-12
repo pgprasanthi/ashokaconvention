@@ -209,13 +209,20 @@ async function handleStatusUpdate({ wamid, status, error }) {
 // acknowledgment, so respond immediately and do the Sheets write (and any
 // auto-reply sends) afterward rather than making Meta wait on it.
 whatsappRouter.post('/', (req, res) => {
-  if (!isFromExpectedAccount(req.body)) return res.sendStatus(403)
+  // TEMPORARY: logging every raw payload (including rejections) to confirm
+  // with Dualhook support whether delivery-status events are arriving at
+  // all and in what shape - remove once that's settled.
+  if (!isFromExpectedAccount(req.body)) {
+    console.log('WhatsApp webhook: REJECTED (not from expected account):', JSON.stringify(req.body))
+    return res.sendStatus(403)
+  }
   res.sendStatus(200)
 
   const messages = extractMessages(req.body)
   const echoes = extractOutboundEchoes(req.body)
   const statuses = extractStatuses(req.body)
   console.log(`WhatsApp webhook: ${messages.length} inbound message(s), ${echoes.length} outbound echo(es), ${statuses.length} status update(s)`)
+  console.log('WhatsApp webhook raw body:', JSON.stringify(req.body))
 
   for (const message of messages) {
     withPhoneLock(message.phone, () => handleInboundMessage(message)).catch((err) => {
