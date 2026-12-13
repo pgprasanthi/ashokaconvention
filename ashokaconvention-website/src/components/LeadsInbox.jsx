@@ -39,6 +39,7 @@ export default function LeadsInbox({ onNavigate }) {
   const [hideExcluded, setHideExcluded] = useState(true)
   const [countryFilter, setCountryFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [broadcastOnly, setBroadcastOnly] = useState(false)
   // Built from whichever countries actually show up in the current leads,
   // not a hardcoded world list - leads really are coming from all over, so
   // this grows on its own as new countries show up.
@@ -52,6 +53,7 @@ export default function LeadsInbox({ onNavigate }) {
     if (statusFilter === 'open' && (l.converted || l.status === 'lost')) return false
     if (statusFilter === 'won' && !l.converted) return false
     if (statusFilter === 'lost' && (l.converted || l.status !== 'lost')) return false
+    if (broadcastOnly && !l.markedForBroadcast) return false
     return true
   })
 
@@ -66,7 +68,7 @@ export default function LeadsInbox({ onNavigate }) {
   // A filter change can leave `page` pointing past the end of the new,
   // smaller result set - back to page 1 whenever the filters themselves
   // change (not on every re-render, which would fight the Prev/Next buttons).
-  useEffect(() => { setPage(1) }, [dateStart, dateEnd, hideExcluded, countryFilter, statusFilter])
+  useEffect(() => { setPage(1) }, [dateStart, dateEnd, hideExcluded, countryFilter, statusFilter, broadcastOnly])
 
   // Persisted server-side (whatsapp_leads.marked_for_broadcast), not local
   // component state - survives navigating away, a page reload, or opening
@@ -223,6 +225,10 @@ export default function LeadsInbox({ onNavigate }) {
             <option value="won">Won</option>
             <option value="lost">Lost</option>
           </select>
+        </label>
+        <label className="booking-hall-filter">
+          <input type="checkbox" checked={broadcastOnly} onChange={(e) => setBroadcastOnly(e.target.checked)} />
+          {' '}Selected for broadcast only
         </label>
         {markedCount > 0 && (
           <button type="button" className="booking-save-btn" onClick={() => onNavigate?.('broadcast')}>
