@@ -222,3 +222,18 @@ export async function markLeadLost(phone, reason) {
     [reason, phone]
   )
 }
+
+// Manual override of classification - lets staff flag a thread the keyword
+// classifier (leadClassifier.js) missed, or clear a wrong auto-classification
+// back to a real enquiry (pass '').
+export async function setLeadClassification(phone, classification) {
+  await ensureSchema()
+  const existing = await findByPhone(phone)
+  if (!existing) throw new Error('Lead not found')
+
+  await query(
+    `UPDATE whatsapp_leads SET classification = $1
+     WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($2, '\\D', '', 'g'), 10)`,
+    [classification || '', phone]
+  )
+}

@@ -307,11 +307,20 @@ main{flex:1}
   background:#fee2e2;color:#b91c1c;font-size:0.68rem;font-weight:700;
 }
 
-/* ── Leads page: excluded (not enquiry) badge ── */
-.lead-type-badge{
-  display:inline-block;padding:1px 8px;border-radius:999px;
-  background:#f1f5f9;color:#475569;font-size:0.68rem;font-weight:700;
+/* ── Leads page: phone number opens the conversation ── */
+.lead-phone-link{
+  background:none;border:none;padding:0;cursor:pointer;
+  color:var(--accent);text-decoration:underline;font-size:inherit;font-family:inherit;
 }
+.lead-phone-link:hover{color:var(--accent-2)}
+
+/* ── Leads page: status badges ── */
+.lead-status-badge{
+  display:inline-block;padding:1px 8px;border-radius:999px;font-size:0.68rem;font-weight:700;
+}
+.lead-status-open{background:#f1f5f9;color:#475569}
+.lead-status-won{background:#dcfce7;color:#15803d}
+.lead-status-lost{background:#fee2e2;color:#b91c1c}
 
 /* ── Broadcast page ── */
 .broadcast-result{margin-top:20px}

@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { useAuth } from '../context/AuthContext'
 
 // Relative path in production - see AuthContext.jsx for why (same-origin
 // cookie via Render's rewrite proxy, avoids third-party cookie blocking).
@@ -13,15 +12,6 @@ const LOST_REASONS = [
   'Other'
 ]
 
-// Keyword-detected (leadClassifier.js on the server) - not a real venue
-// enquiry. English-only match, so this will miss some.
-const CLASSIFICATION_LABELS = { job_seeker: 'Job Seeker', spam: 'Spam' }
-
-// Mirrors server/halls.js. Which hall a lead is interested in isn't
-// derivable from the ad itself - Ashoka International (one Instagram page)
-// markets both Convention Center and Banquet Hall - so this is a manual tag.
-const HALLS = ['Ashok Palace', 'Convention Center', 'Banquet Hall']
-
 // ISO 3166-1 alpha-2 -> the corresponding flag emoji, built from Unicode's
 // regional indicator symbols (no image assets, works wherever emoji do).
 function flagEmoji(countryCode) {
@@ -30,7 +20,6 @@ function flagEmoji(countryCode) {
 }
 
 export default function LeadsInbox({ onNavigate }) {
-  const { user } = useAuth()
   const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -49,6 +38,7 @@ export default function LeadsInbox({ onNavigate }) {
   const [dateEnd, setDateEnd] = useState('')
   const [hideExcluded, setHideExcluded] = useState(true)
   const [countryFilter, setCountryFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
   // Built from whichever countries actually show up in the current leads,
   // not a hardcoded world list - leads really are coming from all over, so
   // this grows on its own as new countries show up.
@@ -59,6 +49,9 @@ export default function LeadsInbox({ onNavigate }) {
     if (dateEnd && day > dateEnd) return false
     if (hideExcluded && l.classification) return false
     if (countryFilter !== 'all' && l.country !== countryFilter) return false
+    if (statusFilter === 'open' && (l.converted || l.status === 'lost')) return false
+    if (statusFilter === 'won' && !l.converted) return false
+    if (statusFilter === 'lost' && (l.converted || l.status !== 'lost')) return false
     return true
   })
 
@@ -73,7 +66,7 @@ export default function LeadsInbox({ onNavigate }) {
   // A filter change can leave `page` pointing past the end of the new,
   // smaller result set - back to page 1 whenever the filters themselves
   // change (not on every re-render, which would fight the Prev/Next buttons).
-  useEffect(() => { setPage(1) }, [dateStart, dateEnd, hideExcluded, countryFilter])
+  useEffect(() => { setPage(1) }, [dateStart, dateEnd, hideExcluded, countryFilter, statusFilter])
 
   // Persisted server-side (whatsapp_leads.marked_for_broadcast), not local
   // component state - survives navigating away, a page reload, or opening
@@ -117,36 +110,6 @@ export default function LeadsInbox({ onNavigate }) {
   }
 
   useEffect(() => { load() }, [])
-
-  const assignToMe = async (phone) => {
-    setError('')
-    try {
-      const res = await fetch(`${API_URL}/api/leads/${encodeURIComponent(phone)}/assign`, {
-        method: 'PUT',
-        credentials: 'include'
-      })
-      if (!res.ok) throw new Error((await res.json()).error || 'Failed to assign lead')
-      setLeads(await res.json())
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  const setHall = async (phone, hall) => {
-    setError('')
-    try {
-      const res = await fetch(`${API_URL}/api/leads/${encodeURIComponent(phone)}/hall`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ hall })
-      })
-      if (!res.ok) throw new Error((await res.json()).error || 'Failed to update hall')
-      setLeads(await res.json())
-    } catch (err) {
-      setError(err.message)
-    }
-  }
 
   const openMessages = async (phone) => {
     setMessagesPhone(phone)
@@ -201,6 +164,25 @@ export default function LeadsInbox({ onNavigate }) {
     }
   }
 
+  // Toggles between manually flagging a real enquiry as spam and clearing a
+  // classification (whether auto-detected by leadClassifier.js or set here)
+  // back to a genuine lead.
+  const toggleSpam = async (phone, currentlyClassified) => {
+    setError('')
+    try {
+      const res = await fetch(`${API_URL}/api/leads/${encodeURIComponent(phone)}/classification`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ classification: currentlyClassified ? '' : 'spam' })
+      })
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to update lead')
+      setLeads(await res.json())
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   return (
     <section className="admin-panel">
       <h2>WhatsApp Leads</h2>
@@ -233,6 +215,15 @@ export default function LeadsInbox({ onNavigate }) {
             {countryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
+        <label className="booking-hall-filter">
+          Status
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="won">Won</option>
+            <option value="lost">Lost</option>
+          </select>
+        </label>
         {markedCount > 0 && (
           <button type="button" className="booking-save-btn" onClick={() => onNavigate?.('broadcast')}>
             Broadcast to {markedCount} selected →
@@ -258,11 +249,7 @@ export default function LeadsInbox({ onNavigate }) {
               <th>Phone</th>
               <th>Country</th>
               <th>First Message</th>
-              <th>Messages</th>
               <th>Ad Source</th>
-              <th>Hall</th>
-              <th>Type</th>
-              <th>Assigned To</th>
               <th>Status</th>
               <th></th>
             </tr>
@@ -279,41 +266,40 @@ export default function LeadsInbox({ onNavigate }) {
                   />
                 </td>
                 <td>{l.name || '—'}</td>
-                <td title={`Full number: ${l.phone}`}>{l.nationalNumber || l.phone}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="lead-phone-link"
+                    title={`Full number: ${l.phone} — view messages`}
+                    onClick={() => openMessages(l.phone)}
+                  >
+                    {l.nationalNumber || l.phone}
+                  </button>
+                </td>
                 <td>{l.country ? <>{flagEmoji(l.countryCode)} {l.country}</> : '—'}</td>
                 <td>{new Date(l.firstMessage).toLocaleDateString()}</td>
-                <td>{l.messageCount}</td>
                 <td>{l.adSource || '—'}</td>
                 <td>
-                  <select value={l.adHall || ''} onChange={(e) => setHall(l.phone, e.target.value)}>
-                    <option value="">—</option>
-                    {HALLS.map((h) => <option key={h} value={h}>{h}</option>)}
-                  </select>
-                </td>
-                <td>
-                  {l.classification
-                    ? <span className="lead-type-badge" title="Keyword-detected, not a real enquiry">{CLASSIFICATION_LABELS[l.classification] || l.classification}</span>
-                    : '—'}
-                </td>
-                <td>{l.assignedTo || '—'}</td>
-                <td>
-                  {l.status === 'lost' ? (
-                    <span title={l.lostReason}>Not closed</span>
-                  ) : 'Open'}
+                  {l.converted ? (
+                    <span className="lead-status-badge lead-status-won">Won</span>
+                  ) : l.status === 'lost' ? (
+                    <span className="lead-status-badge lead-status-lost" title={l.lostReason}>Lost</span>
+                  ) : (
+                    <span className="lead-status-badge lead-status-open">Open</span>
+                  )}
                 </td>
                 <td className="team-actions">
-                  <button type="button" className="booking-neutral-btn" onClick={() => openMessages(l.phone)}>View Messages</button>
-                  {!l.assignedTo && (
-                    <button onClick={() => assignToMe(l.phone)}>Assign to me</button>
+                  {!l.converted && l.status !== 'lost' && (
+                    <button onClick={() => openLostModal(l.phone)}>Mark Lost</button>
                   )}
-                  {l.assignedTo === user?.email && l.status !== 'lost' && (
-                    <button onClick={() => openLostModal(l.phone)}>Mark Not Closed</button>
-                  )}
+                  <button type="button" className="booking-neutral-btn" onClick={() => toggleSpam(l.phone, Boolean(l.classification))}>
+                    {l.classification ? 'Unmark Spam' : 'Mark Spam'}
+                  </button>
                 </td>
               </tr>
             ))}
             {pagedLeads.length === 0 && (
-              <tr><td colSpan="12">{leads.length === 0 ? 'No WhatsApp leads yet.' : 'No leads match the current filters.'}</td></tr>
+              <tr><td colSpan="9">{leads.length === 0 ? 'No WhatsApp leads yet.' : 'No leads match the current filters.'}</td></tr>
             )}
           </tbody>
         </table>
@@ -337,7 +323,7 @@ export default function LeadsInbox({ onNavigate }) {
         <div className="booking-modal-overlay" onClick={closeLostModal}>
           <form className="team-form booking-modal" onSubmit={confirmMarkNotClosed} onClick={(e) => e.stopPropagation()}>
             <button type="button" className="booking-modal-close" onClick={closeLostModal} aria-label="Close">✕</button>
-            <h4>Mark Not Closed</h4>
+            <h4>Mark Lost</h4>
             <p className="booking-incomplete-warning">
               ⚠ Make sure you've sent a proper closing message to the customer on WhatsApp before confirming.
             </p>
@@ -361,7 +347,7 @@ export default function LeadsInbox({ onNavigate }) {
             )}
 
             <div className="team-actions">
-              <button type="submit" className="booking-cancel-btn">Confirm Not Closed</button>
+              <button type="submit" className="booking-cancel-btn">Confirm Lost</button>
             </div>
           </form>
         </div>
