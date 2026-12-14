@@ -188,7 +188,7 @@ export default function LeadsInbox({ onNavigate }) {
   return (
     <section className="admin-panel">
       <h2>WhatsApp Leads</h2>
-      <p>Inquiries that reached out via WhatsApp. Assign one to yourself to start following up.</p>
+      <p>Inquiries that reached out via WhatsApp. Click a phone number to view the conversation.</p>
 
       {error && <p className="team-error">{error}</p>}
 
