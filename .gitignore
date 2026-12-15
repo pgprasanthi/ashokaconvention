@@ -5,7 +5,8 @@
 .vscode/
 
 # Public / build output
-public/
+public/*
+!public/tirupati/
 
 # Downloaded OAuth credentials
 client_secret_*.json

@@ -9,15 +9,6 @@ export default function Header({ onPageChange, currentPage, scrolled }) {
   const hamburgerRef = useRef(null)
   const { user, role, isAdmin, isStaff, logout } = useAuth()
 
-  const navItems = [
-    { id: 'home',     label: 'Home' },
-    { id: 'services', label: 'Services' },
-    { id: 'gallery',  label: 'Gallery' },
-    { id: 'feedback', label: 'Feedback' },
-    { id: 'partners', label: 'Partners' },
-    { id: 'contact',  label: 'Contact' }
-  ]
-
   // Items available specifically because of the signed-in user's role
   const roleItems = [
     ...(role === 'guest' ? [{ id: 'welcome', label: 'Welcome' }] : []),
@@ -53,9 +44,9 @@ export default function Header({ onPageChange, currentPage, scrolled }) {
   return (
     <>
       <header className={`site-header${scrolled ? ' scrolled' : ''}`}>
-        <div className="logo" onClick={() => handleNav('home')} style={{ cursor: 'pointer' }}>
+        <a className="logo" href="/">
           <img src={logoImage} alt="Ashoka Convention" />
-        </div>
+        </a>
 
         <button
           ref={hamburgerRef}
@@ -79,19 +70,6 @@ export default function Header({ onPageChange, currentPage, scrolled }) {
             <GoogleSignInButton />
           )}
         </div>
-
-        <nav className="nav-breadcrumb">
-          {navItems.map((item) => (
-            <span key={item.id} className="bc-item">
-              <button
-                className={`bc-link${currentPage === item.id ? ' active' : ''}`}
-                onClick={() => handleNav(item.id)}
-              >
-                {item.label}
-              </button>
-            </span>
-          ))}
-        </nav>
 
         {roleItems.length > 0 && (
           <nav className="nav-breadcrumb nav-role-items">

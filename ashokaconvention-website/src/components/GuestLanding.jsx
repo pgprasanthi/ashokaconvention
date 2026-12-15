@@ -1,12 +1,12 @@
 import { useAuth } from '../context/AuthContext'
 
-export default function GuestLanding({ onNavigate }) {
+export default function GuestLanding() {
   const { user } = useAuth()
 
   const links = [
-    { id: 'gallery', label: 'View Gallery' },
-    { id: 'services', label: 'Explore Services' },
-    { id: 'contact', label: 'Contact Us' }
+    { href: '/tirupati/website/gallery/', label: 'View Gallery' },
+    { href: '/tirupati/website/services/', label: 'Explore Services' },
+    { href: '/tirupati/website/contact/', label: 'Contact Us' }
   ]
 
   return (
@@ -21,9 +21,9 @@ export default function GuestLanding({ onNavigate }) {
         </p>
         <div className="guest-links">
           {links.map((link) => (
-            <button key={link.id} className="guest-link-btn" onClick={() => onNavigate(link.id)}>
+            <a key={link.href} className="guest-link-btn" href={link.href}>
               {link.label}
-            </button>
+            </a>
           ))}
         </div>
       </div>

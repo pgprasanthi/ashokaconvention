@@ -1,6 +1,7 @@
 node_modules
 dist
 .env
-public/
+public/promo-video.mp4
+!public/tirupati/
 credentials/
 docs/
