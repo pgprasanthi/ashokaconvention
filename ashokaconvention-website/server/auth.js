@@ -52,6 +52,15 @@ export function requireRole(...allowedRoles) {
 
 export const authRouter = Router()
 
+// Not a secret - a Google OAuth client ID is meant to be visible client-side
+// (it already ships inside the React admin bundle). Lets the static public
+// pages' plain JS (public/guest.js) read the one real
+// value this server is actually configured with, instead of a second copy
+// hardcoded into a static file that could quietly drift out of sync with it.
+authRouter.get('/config', (req, res) => {
+  res.json({ googleClientId: GOOGLE_CLIENT_ID })
+})
+
 // Exchange a Google ID token (from the frontend's Sign in with Google button)
 // for our own session cookie, after verifying it came from Google and deciding
 // the user's role from the admin allowlist.

@@ -27,7 +27,8 @@ export default function GoogleSignInButton() {
         type: 'standard',
         theme: 'outline',
         size: 'medium',
-        text: 'signin_with'
+        shape: 'pill',
+        text: 'signin'
       })
     }
 

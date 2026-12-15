@@ -4,9 +4,9 @@ export default function GuestLanding() {
   const { user } = useAuth()
 
   const links = [
-    { href: '/tirupati/website/gallery/', label: 'View Gallery' },
-    { href: '/tirupati/website/services/', label: 'Explore Services' },
-    { href: '/tirupati/website/contact/', label: 'Contact Us' }
+    { href: '/gallery/', label: 'View Gallery' },
+    { href: '/services/', label: 'Explore Services' },
+    { href: '/contact/', label: 'Contact Us' }
   ]
 
   return (

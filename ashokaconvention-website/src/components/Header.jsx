@@ -1,12 +1,24 @@
 import { useState, useEffect, useRef } from 'react'
-import logoImage from '../assets/logo.jpeg'
 import { useAuth } from '../context/AuthContext'
 import GoogleSignInButton from './GoogleSignInButton'
 
-export default function Header({ onPageChange, currentPage, scrolled }) {
+// Mirrors the public site's own nav (public/guest.css + public/guest.js)
+// exactly, down to the same common page links and the same account-dropdown
+// pattern for sign-in/role items - so this never reads as a different app
+// with a different menu, only the content below it differs.
+const COMMON_LINKS = [
+  { href: '/', label: 'Home' },
+  { href: '/services/', label: 'Services' },
+  { href: '/gallery/', label: 'Gallery' },
+  { href: '/feedback/', label: 'Feedback' },
+  { href: '/partners/', label: 'Partners' },
+  { href: '/contact/', label: 'Contact' }
+]
+
+export default function Header({ onPageChange, currentPage }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const dropdownRef = useRef(null)
-  const hamburgerRef = useRef(null)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const accountRef = useRef(null)
   const { user, role, isAdmin, isStaff, logout } = useAuth()
 
   // Items available specifically because of the signed-in user's role
@@ -22,70 +34,85 @@ export default function Header({ onPageChange, currentPage, scrolled }) {
     ...(isAdmin ? [{ id: 'whatsapp-settings', label: 'WhatsApp Settings' }] : [])
   ]
 
-  // Close on outside click
+  // Same close-on-breakpoint-change and Escape-closes behavior as guest.js's
+  // own burger. The account dropdown additionally closes on an outside
+  // click and on Escape, same as its guest.js counterpart.
   useEffect(() => {
-    const handleClick = (e) => {
-      if (
-        dropdownRef.current && !dropdownRef.current.contains(e.target) &&
-        hamburgerRef.current && !hamburgerRef.current.contains(e.target)
-      ) {
-        setMenuOpen(false)
-      }
+    const mobile = window.matchMedia('(max-width:1120px)')
+    const closeMenu = () => setMenuOpen(false)
+    mobile.addEventListener('change', closeMenu)
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      setAccountOpen(false)
     }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    const onClick = (e) => {
+      if (accountRef.current && !accountRef.current.contains(e.target)) setAccountOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('click', onClick)
+    return () => {
+      mobile.removeEventListener('change', closeMenu)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('click', onClick)
+    }
   }, [])
 
   const handleNav = (id) => {
     onPageChange(id)
     setMenuOpen(false)
+    setAccountOpen(false)
   }
 
   return (
-    <>
-      <header className={`site-header${scrolled ? ' scrolled' : ''}`}>
-        <a className="logo" href="/">
-          <img src={logoImage} alt="Ashoka Convention" />
-        </a>
+    <nav id="app-nav" className={menuOpen ? 'menu-open' : ''} aria-label="Staff navigation">
+      <a className="logo" href="/">
+        <img src="/tirupati/assets/ashoka-approved-horizontal.svg" width="276" height="60" alt="Ashoka International Convention Centre" />
+      </a>
 
-        <button
-          ref={hamburgerRef}
-          className={`hamburger${menuOpen ? ' open' : ''}`}
-          onClick={() => setMenuOpen(o => !o)}
-          aria-label="Toggle menu"
-        >
-          <span /><span /><span />
-        </button>
-      </header>
+      <button
+        type="button"
+        id="burger"
+        aria-expanded={menuOpen}
+        aria-controls="app-links"
+        onClick={() => setMenuOpen((o) => !o)}
+      >
+        {menuOpen ? 'Close' : 'Menu'}
+      </button>
 
-      {/* Dropdown menu */}
-      <div ref={dropdownRef} className={`nav-dropdown${menuOpen ? ' visible' : ''}`}>
-        <div className="nav-auth">
-          {user ? (
-            <span className="nav-auth-user">
-              {user.name || user.email} ({user.role})
-              <button className="bc-link" onClick={logout}>Sign out</button>
-            </span>
-          ) : (
-            <GoogleSignInButton />
-          )}
-        </div>
+      <div className={`links${menuOpen ? ' open' : ''}`} id="app-links">
+        {COMMON_LINKS.map((item) => (
+          <a key={item.href} href={item.href}>{item.label}</a>
+        ))}
 
-        {roleItems.length > 0 && (
-          <nav className="nav-breadcrumb nav-role-items">
-            {roleItems.map((item) => (
-              <span key={item.id} className="bc-item">
+        {user ? (
+          <div className="account-menu" ref={accountRef}>
+            <button
+              type="button"
+              className="pill line account-trigger"
+              aria-expanded={accountOpen}
+              onClick={() => setAccountOpen((o) => !o)}
+            >
+              {(user.name || user.email)} ▾
+            </button>
+            <div className={`account-panel${accountOpen ? ' open' : ''}`}>
+              {roleItems.map((item) => (
                 <button
-                  className={`bc-link bc-link-role${currentPage === item.id ? ' active' : ''}`}
+                  key={item.id}
+                  type="button"
+                  className={currentPage === item.id ? 'active' : ''}
                   onClick={() => handleNav(item.id)}
                 >
                   {item.label}
                 </button>
-              </span>
-            ))}
-          </nav>
+              ))}
+              <button type="button" className="account-signout" onClick={logout}>Sign out</button>
+            </div>
+          </div>
+        ) : (
+          <GoogleSignInButton />
         )}
       </div>
-    </>
+    </nav>
   )
 }
